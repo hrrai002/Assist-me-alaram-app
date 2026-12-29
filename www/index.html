@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#F7F6F2">
+<title>Assist Me</title>
+<script src="./ocr/tesseract.min.js"></script>
+<style>
+:root{--background:#F7F6F2;--card:#FFFFFF;--text:#202124;--secondary:#737373;--border:#DADADA;--on:#34495A;--off:#AEB0B5;--success:#287A4B;--danger:#B3261E}
+*{box-sizing:border-box}
+body{margin:0;background:var(--background);color:var(--text);font-family:Arial,Helvetica,sans-serif;padding:20px 15px 36px}
+.app{max-width:520px;margin:0 auto}
+h1{font-size:27px;margin:5px 0 18px;font-weight:700}
+.card{background:var(--card);border:1px solid var(--border);border-radius:15px;padding:16px;margin:0 0 14px;box-shadow:0 2px 7px rgba(0,0,0,.035)}
+.card-title{font-size:16px;font-weight:700;margin:0 0 12px}
+.label{font-size:12px;color:var(--secondary);margin-bottom:5px}
+.next-time{font-size:27px;font-weight:700;margin:2px 0 4px}
+.muted{font-size:13px;color:var(--secondary);line-height:1.45}
+.days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px}
+.day{border:1px solid var(--border);border-radius:9px;text-align:center;padding:8px 2px;min-height:76px}
+.day-name{font-size:11px;color:var(--secondary);font-weight:700}
+.day-date{font-size:10px;color:var(--secondary);margin:4px 0}
+.day-shift{font-size:10px;font-weight:700;overflow-wrap:anywhere}
+.day.off{background:#F1F1F1}.day.work{background:#F0F4F7;border-color:#CAD4DC}
+.actions{display:flex;gap:9px;flex-wrap:wrap}
+button,.file-label{border:0;border-radius:10px;padding:12px 15px;background:var(--on);color:#fff;font-size:14px;font-weight:700;cursor:pointer;display:inline-block}
+button.secondary{background:#E9EAEB;color:var(--text);border:1px solid var(--border)}
+button:disabled{opacity:.55;cursor:not-allowed}
+input[type=file]{display:none}
+.status{font-size:13px;line-height:1.5;margin-top:10px;color:var(--secondary);white-space:pre-wrap}
+.status.error{color:var(--danger)}.status.success{color:var(--success)}
+.preview{width:100%;max-height:320px;object-fit:contain;background:#F1F1F1;border:1px solid var(--border);border-radius:10px;margin-top:12px;display:none}
+.alarm-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:11px 0;border-bottom:1px solid #ECECEC}
+.alarm-row:last-child{border-bottom:0}
+.alarm-main{font-size:14px;font-weight:700}
+.alarm-sub{font-size:12px;color:var(--secondary);margin-top:3px}
+.switch{appearance:none;width:43px;height:25px;border-radius:20px;background:var(--off);position:relative;cursor:pointer;flex:none;transition:.15s}
+.switch:before{content:"";position:absolute;width:19px;height:19px;left:3px;top:3px;border-radius:50%;background:white;transition:.15s}
+.switch:checked{background:var(--on)}.switch:checked:before{transform:translateX(18px)}
+.small-note{font-size:11px;color:var(--secondary);line-height:1.5;margin-top:10px}
+#resultCard{display:none}#confirmBtn{width:100%;margin-top:12px}#rosterCanvas{display:none}
+.next-row{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.alarm-status{font-size:13px;font-weight:700;color:var(--off);flex:none}.alarm-status.is-on{color:var(--on)}
+#resetBtn{width:100%}
+@media(max-width:360px){body{padding:14px 9px}.card{padding:13px}.days{gap:3px}.day{padding:7px 1px}}
+</style>
+</head>
+<body>
+<main class="app">
+<h1>Assist Me</h1>
+<section class="card">
+<div class="card-title">Next Alarm</div><div class="label">Based on your uploaded roster</div>
+<div class="next-row">
+<div>
+<div class="next-time" id="nextAlarmTime">--:--</div>
+<div class="muted" id="nextAlarmDetail">Upload your roster to calculate the next alarm.</div>
+</div>
+<input type="checkbox" class="switch" id="nextToggle" aria-label="Turn this alarm on or off" hidden>
+</div>
+</section>
+<section class="card">
+<div class="card-title">Weekly Roster</div>
+<div class="days" id="weeklyDays"><div class="muted" style="grid-column:1/-1">No roster uploaded yet.</div></div>
+</section>
+<section class="card">
+<div class="card-title">Upload Roster</div>
+<div class="muted">Select a clear roster image. The app will verify Agent ID 1032308 and the name Raveena Passi before reading that row.</div>
+<div class="actions" style="margin-top:12px">
+<label class="file-label" for="rosterFile">Choose Roster Image</label>
+<button class="secondary" id="processBtn" disabled>Process Roster</button>
+</div>
+<input id="rosterFile" type="file" accept="image/*">
+<img id="preview" class="preview" alt="Selected roster preview">
+<div id="status" class="status">OCR engine is stored locally on this device.</div>
+</section>
+<section class="card" id="resultCard">
+<div class="card-title">Verified Roster &amp; Alarm Preview</div>
+<div class="muted" id="identityLine"></div>
+<div id="resultDays" style="margin-top:10px"></div>
+<button id="confirmBtn" disabled>Confirm Weekly Alarm Plan</button>
+<div class="small-note">This page prepares and saves the alarm plan preview. Actual Android Clock alarm creation requires the native Android APK alarm bridge; a browser page alone cannot set system alarms.</div>
+</section>
+<section class="card">
+<div class="card-title">Schedule and Alarm</div>
+<div id="myAlarms"><div class="muted">No alarm plan saved yet.</div></div>
+</section>
+<button type="button" class="secondary" id="resetBtn">Reset App</button>
+</main>
+<canvas id="rosterCanvas"></canvas>
+<script>
+"use strict";
+const EMPLOYEE_ID="1032308",EMPLOYEE_NAME="Raveena Passi";
+const DAYS=["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"];
+const DAY_COLUMNS=[[.437,.516],[.516,.596],[.596,.676],[.676,.756],[.756,.837],[.837,.918],[.918,1]];
+const ID_COLUMN=[0,.072],NAME_COLUMN=[.072,.226];
+const fileInput=document.getElementById("rosterFile"),processBtn=document.getElementById("processBtn");
+const preview=document.getElementById("preview"),statusBox=document.getElementById("status");
+let selectedImage=null,workerPromise=null,extractedRoster=null;
+function setStatus(message,type=""){statusBox.textContent=message;statusBox.className="status "+type}
+function normalizeText(v){return String(v||"").toLowerCase().replace(/[^a-z]/g,"")}
+function digitsOnly(v){return String(v||"").replace(/\D/g,"")}
+function clamp(v,min,max){return Math.max(min,Math.min(max,v))}
+fileInput.addEventListener("change",()=>{
+ const file=fileInput.files&&fileInput.files[0];if(!file)return;
+ if(!file.type.startsWith("image/")){setStatus("Please select an image file.","error");return}
+ const url=URL.createObjectURL(file),img=new Image();
+ img.onload=()=>{selectedImage=img;preview.src=url;preview.style.display="block";processBtn.disabled=false;extractedRoster=null;document.getElementById("resultCard").style.display="none";document.getElementById("confirmBtn").disabled=true;setStatus("Image selected. Tap Process Roster.")};
+ img.onerror=()=>setStatus("Image could not be opened. Select another image.","error");img.src=url;
+});
+async function getWorker(){
+ if(workerPromise)return workerPromise;
+ if(!window.Tesseract)throw new Error("Local OCR library not found. Check AssistMe/ocr/tesseract.min.js");
+ workerPromise=(async()=>{
+  const w=await Tesseract.createWorker("eng",1,{workerPath:"./ocr/worker.min.js",langPath:"./ocr/lang",corePath:"./ocr/core",gzip:true,logger:m=>{if(m.status==="recognizing text"&&m.progress!==undefined)setStatus("Reading roster… "+Math.round(m.progress*100)+"%");else if(m.status)setStatus("Preparing offline OCR… "+m.status)}});
+  await w.setParameters({preserve_interword_spaces:"1",user_defined_dpi:"300"});return w;
+ })();
+ try{return await workerPromise}catch(e){workerPromise=null;throw e}
+}
+function cropCanvas(source,x1,y1,x2,y2,scale=3){
+ const sx=Math.round(clamp(x1,0,1)*source.width),sy=Math.round(clamp(y1,0,1)*source.height);
+ const sw=Math.max(1,Math.round((clamp(x2,0,1)-clamp(x1,0,1))*source.width)),sh=Math.max(1,Math.round((clamp(y2,0,1)-clamp(y1,0,1))*source.height));
+ const out=document.createElement("canvas");out.width=sw*scale;out.height=sh*scale;
+ const c=out.getContext("2d");c.imageSmoothingEnabled=false;c.drawImage(source,sx,sy,sw,sh,0,0,out.width,out.height);
+ return{canvas:out,originX:sx,originY:sy,scale};
+}
+async function recognizeCrop(worker,source,x1,y1,x2,y2,scale=3,whitelist=null){
+ const crop=cropCanvas(source,x1,y1,x2,y2,scale);await worker.setParameters({tessedit_char_whitelist:whitelist||""});
+ const result=await worker.recognize(crop.canvas);return{data:result.data,crop};
+}
+function getHorizontalRowLines(source){
+ const w=source.width,h=source.height,scan=document.createElement("canvas");scan.width=w;scan.height=h;
+ const sctx=scan.getContext("2d",{willReadFrequently:true});sctx.drawImage(source,0,0);
+ const data=sctx.getImageData(0,0,w,h).data,xStart=Math.floor(w*.01),xEnd=Math.floor(w*.99),span=xEnd-xStart,candidates=[];
+ for(let y=Math.floor(h*.08);y<Math.floor(h*.98);y++){
+  let dark=0;for(let x=xStart;x<xEnd;x+=2){const i=(y*w+x)*4,gray=data[i]*.299+data[i+1]*.587+data[i+2]*.114;if(gray<145)dark++}
+  if(dark/Math.ceil(span/2)>.34)candidates.push(y);
+ }
+ const lines=[];for(const y of candidates){const last=lines[lines.length-1];if(last&&y-last.end<=3){last.end=y;last.sum+=y;last.count++}else lines.push({start:y,end:y,sum:y,count:1})}
+ return lines.map(l=>Math.round(l.sum/l.count));
+}
+function findRowBounds(source,centerY){
+ const lines=getHorizontalRowLines(source),above=lines.filter(y=>y<centerY-5).pop(),below=lines.find(y=>y>centerY+5);
+ if(above!==undefined&&below!==undefined&&below-above>source.height*.012)return[above,below];
+ const estimated=Math.max(34,source.height*.045);return[clamp(centerY-estimated/2,0,source.height),clamp(centerY+estimated/2,0,source.height)];
+}
+async function locateEmployee(worker,source){
+ const idCrop=cropCanvas(source,0,.035,.075,.990,8);
+ await worker.setParameters({tessedit_char_whitelist:"0123456789",tessedit_pageseg_mode:"11"});
+ const result=await worker.recognize(idCrop.canvas),words=result.data.words||[];let match=null;
+ for(const word of words){if(digitsOnly(word.text)===EMPLOYEE_ID){match=word;break}}
+ if(!match){
+  const digitWords=words.filter(w=>digitsOnly(w.text).length>0).map(w=>({text:digitsOnly(w.text),y:(w.bbox.y0+w.bbox.y1)/2,x:w.bbox.x0,bbox:w.bbox})).sort((a,b)=>a.y-b.y||a.x-b.x);
+  for(let i=0;i<digitWords.length;i++){
+   let combined="";const first=digitWords[i];
+   for(let j=i;j<digitWords.length;j++){const current=digitWords[j];if(Math.abs(current.y-first.y)>35)break;combined+=current.text;
+    if(combined===EMPLOYEE_ID){match={bbox:{y0:first.bbox.y0,y1:current.bbox.y1}};break}
+    if(combined.length>=EMPLOYEE_ID.length)break;
+   }if(match)break;
+  }
+ }
+ if(!match)throw new Error("Agent ID 1032308 not detected. ID column OCR text: "+(result.data.text||"No text detected"));
+ const localCenter=(match.bbox.y0+match.bbox.y1)/2/idCrop.scale,centerY=idCrop.originY+localCenter;
+ const[rowTop,rowBottom]=findRowBounds(source,centerY);return{centerY,rowTop,rowBottom};
+}
+async function verifyName(worker,source,row){
+ const y1=clamp(row.rowTop/source.height+.002,0,1),y2=clamp(row.rowBottom/source.height-.002,0,1);
+ const found=await recognizeCrop(worker,source,NAME_COLUMN[0],y1,NAME_COLUMN[1],y2,5);
+ const words=found.data.words||[],recognized=(words.map(w=>w.text).join(" ")||found.data.text||"").trim(),got=normalizeText(recognized);
+ if(!(got.includes("raveena")&&got.includes("passi")))throw new Error("Agent ID matched, but the name in the same row was not verified. OCR read: "+(recognized||"nothing"));
+ return recognized;
+}
+// Every time one group of digits could mean. ":" marks a clearly read hour/minute break.
+function timeOptions(token){
+ const found=[],add=(h,m)=>{h=Number(h);m=Number(m);if(h<=23&&m<=59&&m%5===0){const t=String(h).padStart(2,"0")+":"+String(m).padStart(2,"0");if(!found.includes(t))found.push(t)}};
+ const colon=token.match(/^(\d{1,2}):+(\d{2})$/);
+ if(colon){add(colon[1],colon[2]);return found}
+ const d=token.replace(/:/g,"");
+ if(d.length===1||d.length===2)add(d,0);
+ else if(d.length===3){
+  if(["00","15","30","45"].includes(d.slice(1)))add(d[0],d.slice(1)); // 700 = 7:00
+  if(d[2]==="0"||d[2]==="3")add(d.slice(0,2),d[2]+"0"); // last zero missed: 163 = 16:30
+ }else if(d.length===4)add(d.slice(0,2),d.slice(2));
+ return found;
+}
+function parseShift(raw){
+ let text=String(raw||"").toUpperCase();
+ const word=text.replace(/\s+/g,"").replace(/0/g,"O");
+ if(word.includes("OFF"))return{type:"off",label:"OFF"};
+ if(word.includes("NH"))return{type:"off",label:"NH"};
+ if(word.includes("HO"))return{type:"off",label:"HO"};
+ text=text.replace(/TO/g,"-").replace(/[OQD]/g,"0").replace(/[IL]/g,"1").replace(/Z/g,"2").replace(/S/g,"5").replace(/B/g,"8")
+  .replace(/[—–−~_=]/g,"-").replace(/[.;,]/g,":").replace(/[|!\[\](){}]/g," ")
+  .replace(/\s*:\s*/g,":").replace(/^[\s:\-]+|[\s:\-]+$/g,"");
+ const pairs=[],addPairs=(a,b)=>timeOptions(a).forEach(s=>timeOptions(b).forEach(e=>{if(s!==e&&!pairs.some(p=>p[0]===s&&p[1]===e))pairs.push([s,e])}));
+ let parts=text.split(/-+/).map(p=>p.replace(/\s+/g,"")).filter(Boolean);
+ if(parts.length!==2)parts=text.split(/[\s\-]+/).filter(Boolean);
+ if(parts.length===2)addPairs(parts[0],parts[1]);
+ else{
+  // Dash missed or digits spaced out: try each place where the second time could begin.
+  const all=parts.join("");
+  if(all.replace(/:/g,"").length>=6)for(let k=3;k<=all.length-3;k++)addPairs(all.slice(0,k).replace(/:$/,""),all.slice(k).replace(/^:/,""));
+ }
+ // Two possible readings: keep only a normal shift length (4 to 12 hours). Still unclear means reject.
+ const minutes=t=>Number(t.slice(0,2))*60+Number(t.slice(3));
+ const good=pairs.length>1?pairs.filter(([s,e])=>{const len=(minutes(e)-minutes(s)+1440)%1440;return len>=240&&len<=720}):pairs;
+ if(good.length===1){const[s,e]=good[0];return{type:"work",start:s,end:e,label:s+"–"+e}}
+ return{type:"unknown",label:String(raw||"").trim()||"Unreadable"};
+}
+async function readDayCells(worker,source,row){
+ const top=clamp(row.rowTop/source.height+.004,0,1),bottom=clamp(row.rowBottom/source.height-.004,0,1),output=[];
+ for(let i=0;i<7;i++){
+  const col=DAY_COLUMNS[i],read=await recognizeCrop(worker,source,col[0]+.003,top,col[1]-.003,bottom,5,"0123456789:.-TOFNH ");
+  const raw=(read.data.text||"").replace(/\n/g," ").trim();output.push({...parseShift(raw),raw,day:DAYS[i]});
+ }return output;
+}
+// Each month with the look-alike characters OCR commonly produces. Anything else is rejected, not guessed.
+const MONTH_PATTERNS=[["Jan",/^[jli1|!][a4@]n$/],["Feb",/^f[ec][b86]$/],["Mar",/^m[a4@]r$/],["Apr",/^[a4@]pr$/],["May",/^m[a4@][yv]$/],["Jun",/^[jli1|!][uv]n$/],["Jul",/^[jli1|!][uv][li1|!]$/],["Aug",/^[a4@][uv][g9q6]$/],["Sep",/^[s5$][ec]p$/],["Oct",/^[o0][c(][t7]$/],["Nov",/^n[o0][vy]$/],["Dec",/^[do0][ec][c(]$/]];
+// First "day-month" found in the header text.
+function findHeaderDate(text){
+ for(const m of String(text).matchAll(/\b(\d{1,2})\s*[-\/ .]\s*(?=([A-Za-z0-9|!@$(]{3}))/g)){
+  const found=MONTH_PATTERNS.find(p=>p[1].test(m[2].toLowerCase()));
+  if(found)return m[1]+"-"+found[0];
+ }
+ return "";
+}
+async function readHeader(worker,source){
+ const dates=[];for(let i=0;i<7;i++){
+  const col=DAY_COLUMNS[i],read=await recognizeCrop(worker,source,col[0]+.002,.015,col[1]-.002,.13,4),text=(read.data.text||"").replace(/\n/g," ").trim();
+  const date=findHeaderDate(text),dayMatch=text.match(/\b(Mon|Tue|Wed|Thu|Fri|Sat|Sun)\w*\b/i);
+  dates.push({date,headerDay:dayMatch?dayMatch[1].slice(0,3):"",raw:text});
+ }return dates;
+}
+function renderWeekly(days){
+ const holder=document.getElementById("weeklyDays");holder.innerHTML="";
+ days.forEach((d,i)=>{
+  const div=document.createElement("div");div.className="day "+(d.type==="off"?"off":d.type==="work"?"work":"");
+  div.innerHTML='<div class="day-name">'+DAYS[i].slice(0,3)+'</div><div class="day-date"></div><div class="day-shift"></div>';
+  div.querySelector(".day-date").textContent=d.date||"—";div.querySelector(".day-shift").textContent=d.type==="off"?"OFF":d.type==="work"?"SHIFT":"—";holder.appendChild(div);
+ });
+}
+function getAlarmTime(shift){
+ const[h,m]=shift.start.split(":").map(Number);let total=h*60+m-30;if(total<0)total+=1440;
+ return String(Math.floor(total/60)).padStart(2,"0")+":"+String(total%60).padStart(2,"0");
+}
+function renderResult(roster,nameText){
+ const card=document.getElementById("resultCard");card.style.display="block";
+ document.getElementById("identityLine").textContent="Verified: "+EMPLOYEE_NAME+" • Agent ID "+EMPLOYEE_ID+" • OCR name: "+nameText;
+ const container=document.getElementById("resultDays");container.innerHTML="";
+ roster.forEach((d,i)=>{
+  const row=document.createElement("div"),left=document.createElement("div"),main=document.createElement("div"),sub=document.createElement("div");
+  row.className="alarm-row";main.className="alarm-main";main.textContent=DAYS[i]+(d.date?" • "+d.date:"");sub.className="alarm-sub";
+  sub.textContent=d.type==="work"?"Shift "+d.label+" • proposed alarm "+getAlarmTime(d):d.type==="off"?"Weekly off ("+d.label+")":"Could not read shift: "+d.raw;
+  left.append(main,sub);row.append(left);container.append(row);
+ });
+ const hasUnknown=roster.some(d=>d.type==="unknown");document.getElementById("confirmBtn").disabled=hasUnknown;
+ if(hasUnknown)setStatus("One or more shift cells are unreadable. Plan cannot be confirmed.","error");
+ else setStatus("Employee identity verified. Review all seven days before confirming.","success");
+}
+processBtn.addEventListener("click",async()=>{
+ if(!selectedImage)return;processBtn.disabled=true;fileInput.disabled=true;resetBtn.disabled=true;document.getElementById("confirmBtn").disabled=true;
+ try{
+  setStatus("Starting offline OCR…");const worker=await getWorker(),row=await locateEmployee(worker,selectedImage);
+  setStatus("Agent ID found. Verifying employee name…");const nameText=await verifyName(worker,selectedImage,row);
+  setStatus("Name verified. Reading Monday to Sunday shifts…");const shifts=await readDayCells(worker,selectedImage,row),headers=await readHeader(worker,selectedImage);
+  shifts.forEach((s,i)=>s.date=headers[i].date);
+  const badDates=headers.map((h,i)=>parseRosterDate(h.date,new Date())?"":DAYS[i]+" = ["+(h.raw||"nothing")+"]").filter(Boolean);
+  if(badDates.length){
+   extractedRoster=null;document.getElementById("resultCard").style.display="none";
+   throw new Error("Roster rejected: date could not be read for "+badDates.join(" | ")+". The existing schedule was not changed. Upload a clearer image with all seven dates visible.");
+  }
+  if(shifts.some(s=>s.type==="unknown")){
+   extractedRoster=shifts;renderResult(shifts,nameText);
+   throw new Error("Unreadable shifts: "+shifts.filter(s=>s.type==="unknown").map(s=>s.day+" = ["+s.raw+"]").join(" | "));
+  }
+  extractedRoster=shifts;renderWeekly(shifts);renderResult(shifts,nameText);
+ }catch(error){setStatus(error.message||String(error),"error")}
+ finally{processBtn.disabled=false;fileInput.disabled=false;resetBtn.disabled=false}
+});
+const PLAN_KEY="assistMeAlarmPlan";
+const MONTHS=["jan","feb","mar","apr","may","jun","jul","aug","sep","oct","nov","dec"];
+const nextToggle=document.getElementById("nextToggle"),resetBtn=document.getElementById("resetBtn");
+const emptyWeekly=document.getElementById("weeklyDays").innerHTML,emptyList=document.getElementById("myAlarms").innerHTML;
+const initialNextTime=document.getElementById("nextAlarmTime").textContent,initialNextDetail=document.getElementById("nextAlarmDetail").textContent;
+const initialStatus=statusBox.textContent;
+let currentPlan=null,shownAlarm=null;
+
+function savePlan(){
+ try{localStorage.setItem(PLAN_KEY,JSON.stringify(currentPlan));return true}catch(e){return false}
+}
+// Turns a roster date such as "4-Jan" into a Date, using the year closest to today.
+function parseRosterDate(text,now){
+ const m=String(text||"").match(/^(\d{1,2})-([A-Za-z]{3})/);if(!m)return null;
+ const day=Number(m[1]),month=MONTHS.indexOf(m[2].toLowerCase());if(month<0)return null;
+ let best=null;
+ for(let year=now.getFullYear()-1;year<=now.getFullYear()+1;year++){
+  const d=new Date(year,month,day);
+  if(d.getMonth()===month&&(!best||Math.abs(d-now)<Math.abs(best-now)))best=d;
+ }
+ return best;
+}
+// Exact date and time at which the alarm for one plan entry is due.
+function getAlarmMoment(plan,entry,now){
+ const index=DAYS.indexOf(entry.day);
+ const date=parseRosterDate(entry.date,now);
+ const[h,m]=entry.alarm.split(":").map(Number);date.setHours(h,m,0,0);
+ // A shift starting before 00:30 has its alarm on the previous evening.
+ const start=String(entry.shift).match(/^(\d{2}):(\d{2})/);
+ if(start&&Number(start[1])*60+Number(start[2])<30)date.setDate(date.getDate()-1);
+ return date;
+}
+function todayKey(now){return now.getFullYear()+"-"+(now.getMonth()+1)+"-"+now.getDate()}
+function updateNextAlarm(){
+ const time=document.getElementById("nextAlarmTime"),detail=document.getElementById("nextAlarmDetail");
+ shownAlarm=null;
+ if(!currentPlan){time.textContent=initialNextTime;detail.textContent=initialNextDetail;nextToggle.hidden=true;return}
+ const now=new Date(),today=todayKey(now);
+ // ON: shown until its time passes. OFF: shown until the date changes. Weekly off days have no alarm.
+ const upcoming=currentPlan.filter(p=>p.alarm).map(p=>({entry:p,at:getAlarmMoment(currentPlan,p,now)})).filter(x=>x.entry.enabled?x.at>now:x.entry.offOn===today).sort((a,b)=>a.at-b.at);
+ if(!upcoming.length){
+  time.textContent="No upcoming alarm";
+  detail.textContent="No upcoming enabled alarm in this roster.";
+  nextToggle.hidden=true;return;
+ }
+ shownAlarm=upcoming[0].entry;
+ time.textContent=shownAlarm.alarm;
+ detail.textContent=shownAlarm.day+(shownAlarm.date?" • "+shownAlarm.date:"")+" • shift "+shownAlarm.shift+" • Alarm "+(shownAlarm.enabled?"ON":"OFF");
+ nextToggle.hidden=false;nextToggle.checked=!!shownAlarm.enabled;
+}
+function renderAlarmList(){
+ const holder=document.getElementById("myAlarms");
+ if(!currentPlan){holder.innerHTML=emptyList;return}
+ holder.innerHTML="";
+ currentPlan.forEach(p=>{
+  const row=document.createElement("div"),left=document.createElement("div"),main=document.createElement("div"),sub=document.createElement("div"),state=document.createElement("div");
+  row.className="alarm-row";main.className="alarm-main";main.textContent=p.day+(p.date?" • "+p.date:"");
+  sub.className="alarm-sub";sub.textContent=p.alarm?"Shift "+p.shift+" • Alarm "+p.alarm:"Weekly off ("+p.shift+") • no alarm";
+  state.className="alarm-status"+(p.enabled?" is-on":"");state.textContent=p.enabled?"ON":"OFF";
+  left.append(main,sub);row.append(left,state);holder.append(row);
+ });
+}
+document.getElementById("confirmBtn").addEventListener("click",()=>{
+ if(!extractedRoster||extractedRoster.some(d=>d.type==="unknown"))return;
+ const previous=currentPlan||[];
+ currentPlan=extractedRoster.map((d,i)=>{
+  const alarm=d.type==="work"?getAlarmTime(d):null,date=d.date||"";
+  // Re-confirming the same roster keeps alarms you already turned off.
+  const turnedOff=previous.find(p=>p.day===DAYS[i]&&p.date===date&&date&&p.alarm===alarm&&!p.enabled);
+  return{day:DAYS[i],date,shift:d.label,alarm,enabled:!!alarm&&!turnedOff,...(turnedOff?{offOn:turnedOff.offOn}:{})};
+ });
+ const saved=savePlan();
+ renderWeekly(planToDays(currentPlan));renderAlarmList();updateNextAlarm();
+ // Hide the preview after confirmation.
+ document.getElementById("resultCard").style.display="none";
+ if(saved)setStatus("Weekly plan saved on this device. Actual system alarms will work after the native Android alarm bridge is added.","success");
+ else setStatus("The plan is shown, but this device could not save it. It will be lost on reload.","error");
+});
+nextToggle.addEventListener("change",()=>{
+ if(!shownAlarm)return;
+ shownAlarm.enabled=nextToggle.checked;
+ if(shownAlarm.enabled)delete shownAlarm.offOn;else shownAlarm.offOn=todayKey(new Date());
+ if(!savePlan())setStatus("This change could not be saved and will be lost on reload.","error");
+ renderAlarmList();updateNextAlarm();
+});
+function planToDays(plan){
+ return plan.map(p=>({date:p.date,type:p.alarm?"work":"off"}));
+}
+resetBtn.addEventListener("click",()=>{
+ if(!window.confirm("Reset App? This clears the roster, schedule, alarm plan and ON/OFF states."))return;
+ try{localStorage.removeItem(PLAN_KEY)}catch(e){setStatus("Saved data could not be cleared.","error");return}
+ currentPlan=null;extractedRoster=null;selectedImage=null;
+ fileInput.value="";processBtn.disabled=true;
+ preview.removeAttribute("src");preview.style.display="none";
+ document.getElementById("resultCard").style.display="none";
+ document.getElementById("identityLine").textContent="";
+ document.getElementById("resultDays").innerHTML="";
+ document.getElementById("confirmBtn").disabled=true;
+ document.getElementById("weeklyDays").innerHTML=emptyWeekly;
+ renderAlarmList();updateNextAlarm();setStatus(initialStatus);
+});
+function loadSavedPlan(){
+ try{
+  const saved=JSON.parse(localStorage.getItem(PLAN_KEY));if(!Array.isArray(saved))return;
+  // One entry per weekday, Monday to Sunday.
+  const plan=DAYS.map(day=>saved.find(p=>p&&p.day===day)).filter(Boolean);if(!plan.length)return;
+  if(!plan.every(p=>parseRosterDate(p.date,new Date()))){setStatus("Saved roster rejected: one or more dates are missing. Upload the roster again.","error");return}
+  currentPlan=plan;
+  if(plan.length===7)renderWeekly(planToDays(plan));
+  renderAlarmList();updateNextAlarm();
+ }catch(e){console.log("Saved alarm plan could not be loaded.")}
+}
+loadSavedPlan();
+// Keep the upcoming alarm in step with the mobile date.
+setInterval(updateNextAlarm,30000);
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)updateNextAlarm()});
+</script>
+</body>
+</html>
