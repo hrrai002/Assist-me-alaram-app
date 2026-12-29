@@ -1,0 +1,102 @@
+name: Build Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ "main" ]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Generate minimal Android wrapper if missing
+        run: |
+          if [ ! -f android/gradlew ]; then
+            mkdir -p android/app/src/main/java/com/example/alarmapp android/app/src/main/res/values android/app/src/main/assets
+            cp index.html android/app/src/main/assets/index.html 2>/dev/null || true
+            cat << 'EOF' > android/settings.gradle
+            rootProject.name = "AssistMeAlarmApp"
+            include ':app'
+            EOF
+            cat << 'EOF' > android/build.gradle
+            buildscript {
+              repositories { google(); mavenCentral() }
+              dependencies { classpath 'com.android.tools.build:gradle:8.5.2' }
+            }
+            allprojects { repositories { google(); mavenCentral() } }
+            EOF
+            cat << 'EOF' > android/app/build.gradle
+            plugins { id 'com.android.application' }
+            android {
+              namespace 'com.example.alarmapp'
+              compileSdk 34
+              defaultConfig {
+                applicationId 'com.example.alarmapp'
+                minSdk 24
+                targetSdk 34
+                versionCode 1
+                versionName '1.0'
+              }
+            }
+            dependencies { implementation 'androidx.appcompat:appcompat:1.7.0' }
+            EOF
+            cat << 'EOF' > android/app/src/main/AndroidManifest.xml
+            <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <uses-permission android:name="android.permission.INTERNET" />
+              <application android:label="Assist Me Alarm" android:usesCleartextTraffic="true">
+                <activity android:name=".MainActivity" android:exported="true">
+                  <intent-filter>
+                    <action android:name="android.intent.action.MAIN" />
+                    <category android:name="android.intent.category.LAUNCHER" />
+                  </intent-filter>
+                </activity>
+              </application>
+            </manifest>
+            EOF
+            cat << 'EOF' > android/app/src/main/java/com/example/alarmapp/MainActivity.java
+            package com.example.alarmapp;
+            import android.os.Bundle;
+            import android.webkit.WebSettings;
+            import android.webkit.WebView;
+            import androidx.appcompat.app.AppCompatActivity;
+            public class MainActivity extends AppCompatActivity {
+              @Override
+              protected void onCreate(Bundle savedInstanceState) {
+                super.onCreate(savedInstanceState);
+                WebView webView = new WebView(this);
+                WebSettings settings = webView.getSettings();
+                settings.setJavaScriptEnabled(true);
+                settings.setDomStorageEnabled(true);
+                setContentView(webView);
+                webView.loadUrl("file:///android_asset/index.html");
+              }
+            }
+            EOF
+            gradle wrapper --gradle-version 8.7 --distribution-type bin --project-dir android
+          fi
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x android/gradlew
+
+      - name: Build Debug APK
+        working-directory: android
+        run: ./gradlew assembleDebug
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-debug-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
